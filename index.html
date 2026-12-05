@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#1d1f23">
+<title>Uhrzeit senden</title>
+<style>
+/*
+VOICE: ein Werkzeug mit einem Knopf, ruhig und eindeutig
+IDEA: das Display der Wetterstation selbst: schwarzer Balken oben, große Ziffern auf Papierweiß
+PICTURE: die laufende Handy-Uhrzeit, riesig, darunter der eine Knopf
+COLOUR and TYPE: E-Paper-Weiß #f4f3ee, Tinte #1d1f23, ein Signalblau #2563eb; Inter
+LAYOUT: eine Spalte, Uhr oben, Knopf in Daumenhöhe, Hilfe darunter
+*/
+:root{color-scheme:light dark;--bg:light-dark(#f4f3ee,#121315);--ink:light-dark(#1d1f23,#ecebe6);--muted:light-dark(#5d6168,#a3a7ad);--bar:#1d1f23;--blue:#2563eb;--ok:light-dark(#15803d,#4ade80);--err:light-dark(#b91c1c,#f87171);--card:light-dark(#fff,#1c1e21)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow-x:clip}
+header{background:var(--bar);color:#fff;padding:14px max(5vw,18px);font-weight:600;font-size:17px;display:flex;justify-content:space-between;align-items:center}
+header span{font-weight:400;color:#c9ccd1;font-size:14px}
+main{max-width:520px;margin:0 auto;padding:clamp(24px,6vw,48px) max(5vw,18px)}
+.clock{font-variant-numeric:tabular-nums;font-size:clamp(64px,22vw,112px);font-weight:700;line-height:1;letter-spacing:-.02em;text-align:center}
+.date{text-align:center;color:var(--muted);margin:10px 0 32px;font-size:17px}
+button{display:block;width:100%;min-height:64px;border:0;border-radius:14px;background:var(--blue);color:#fff;font:600 20px/1 inherit;cursor:pointer;touch-action:manipulation}
+button:focus-visible{outline:3px solid var(--ink);outline-offset:3px}
+button:disabled{opacity:.6}
+#status{min-height:3.2em;margin:16px 0 0;text-align:center;font-size:16px}
+#status.ok{color:var(--ok)}#status.err{color:var(--err)}
+.help{background:var(--card);border-radius:14px;padding:18px 20px;margin-top:28px}
+.help h2{font-size:17px;margin:0 0 8px}
+.help ol{margin:0;padding-inline-start:20px}.help li{margin:4px 0}
+.small{color:var(--muted);font-size:14px;margin-top:14px}
+code{font-size:14px;overflow-wrap:anywhere}
+@media (prefers-reduced-motion:no-preference){button:not(:disabled):active{transform:scale(.98)}}
+</style>
+</head>
+<body>
+<header>Wetterstation <span>Uhrzeit per Bluetooth</span></header>
+<main>
+  <div class="clock" id="clock">--:--:--</div>
+  <div class="date" id="date">&nbsp;</div>
+  <button id="send" type="button">Uhrzeit senden</button>
+  <p id="status" role="status" aria-live="polite"></p>
+
+  <section class="help">
+    <h2>So geht’s</h2>
+    <ol>
+      <li>Bluetooth am Handy einschalten.</li>
+      <li>„Uhrzeit senden“ antippen.</li>
+      <li>In der Liste <b>Wetterstation-…</b> wählen und „Koppeln“ bzw. „Verbinden“ tippen.</li>
+      <li>Fertig: Die Wetterstation übernimmt die Uhrzeit und zeigt die 2FA-Codes.</li>
+    </ol>
+    <p class="small">Funktioniert in Chrome auf Android. Kein Koppeln in den Android-Einstellungen nötig.</p>
+    <p class="small">Ohne diese Seite geht es auch mit der App „nRF Connect“: mit <b>Wetterstation-…</b> verbinden, beim Dienst <code>7e1a0001-…</code> die Eigenschaft <code>7e1a0002-…</code> als Text beschreiben, z. B. <code>05.12.2026 16:45:30</code>.</p>
+  </section>
+</main>
+<script>
+{
+  const SERVICE = '7e1a0001-5c4f-4b8e-9a3d-2f6b8c1d0e01';
+  const TIME = '7e1a0002-5c4f-4b8e-9a3d-2f6b8c1d0e01';
+  const clock = document.getElementById('clock');
+  const date = document.getElementById('date');
+  const btn = document.getElementById('send');
+  const status = document.getElementById('status');
+  const pad = n => String(n).padStart(2, '0');
+  const days = ['Sonntag', 'Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag'];
+
+  const tick = () => {
+    const d = new Date();
+    clock.textContent = pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds());
+    date.textContent = days[d.getDay()] + ', ' + pad(d.getDate()) + '.' + pad(d.getMonth() + 1) + '.' + d.getFullYear();
+  };
+  tick();
+  setInterval(tick, 250);
+
+  const show = (text, cls) => { status.textContent = text; status.className = cls || ''; };
+
+  if (!navigator.bluetooth) {
+    btn.disabled = true;
+    show(window.isSecureContext
+      ? 'Dieser Browser kann kein Bluetooth. Bitte die Seite in Chrome auf Android öffnen.'
+      : 'Bluetooth geht nur über eine https-Adresse. Bitte die Seite über https öffnen.', 'err');
+  }
+
+  btn.addEventListener('click', async () => {
+    let device;
+    btn.disabled = true;
+    try {
+      show('Suche Wetterstation …');
+      device = await navigator.bluetooth.requestDevice({
+        filters: [{ services: [SERVICE] }, { namePrefix: 'Wetterstation' }],
+        optionalServices: [SERVICE]
+      });
+      show('Verbinde mit ' + (device.name || 'Wetterstation') + ' …');
+      const server = await device.gatt.connect();
+      const service = await server.getPrimaryService(SERVICE);
+      const ch = await service.getCharacteristic(TIME);
+      await ch.writeValue(new TextEncoder().encode(String(Date.now())));
+      let answer = '';
+      try { answer = new TextDecoder().decode(await ch.readValue()); } catch (e) { /* optional */ }
+      show('Uhrzeit gesendet.' + (answer ? ' Wetterstation zeigt jetzt ' + answer + '.' : ''), 'ok');
+    } catch (e) {
+      if (e && e.name === 'NotFoundError') show('Abgebrochen oder keine Wetterstation gefunden. Ist sie in der Nähe und eingeschaltet?', 'err');
+      else if (e && e.name === 'SecurityError') show('Bluetooth ist hier gesperrt. Bitte die Seite direkt in Chrome öffnen.', 'err');
+      else show('Fehler: ' + (e && e.message ? e.message : e), 'err');
+    } finally {
+      try { if (device && device.gatt.connected) device.gatt.disconnect(); } catch (e) { /* ignore */ }
+      btn.disabled = !navigator.bluetooth;
+    }
+  });
+}
+</script>
+</body>
+</html>
